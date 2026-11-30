@@ -103,37 +103,82 @@ function collectPage(){
  return {html:'<!doctype html>\n'+root.outerHTML,url:location.href,title:document.title,dynamic:{formState,canvasCount,shadowCount}};
 }
 async function getActiveTab(){const tabs=await chrome.tabs.query({active:true,lastFocusedWindow:true});if(!tabs[0]?.id)throw Error('No active tab found');return tabs[0]}
+async function injectSingleFileCore(tabId){
+ const url=chrome.runtime.getURL('../vendor/singlefile/single-file.js');
+ // web_accessible_resources are served from the extension root; inject by file path in MAIN world.
+ await chrome.scripting.executeScript({target:{tabId},world:'MAIN',files:['../vendor/singlefile/single-file.js']});
+}
+async function singleFileCapture(tab){
+ const corePath='vendor/singlefile/single-file.js';
+ await chrome.scripting.executeScript({target:{tabId:tab.id},world:'MAIN',files:[corePath]});
+ const config={
+  removeHiddenElements:false,
+  removeUnusedStyles:false,
+  removeUnusedFonts:false,
+  removeUnusedGlyphs:false,
+  compressHTML:false,
+  compressCSS:false,
+  compressContent:false,
+  removeAlternativeImages:false,
+  removeFrames:!$('frames').checked,
+  loadDeferredContent:true,
+  loadDeferredContentMaxIdleTime:1500,
+  loadDeferredContentBeforeFrames:false,
+  saveRawPage:false,
+  blockScripts:false,
+  backgroundSave:false,
+  insertCanonicalLink:true,
+  removeAudioSrc:false,
+  removeVideoSrc:false,
+  removeUnusedCSSRules:false,
+  removeUnusedFonts:false,
+  saveOriginalURLs:false,
+  selfExtractingArchive:false,
+  maxResourceSize:12,
+  maxResourceSizeEnabled:true,
+  networkTimeout:20000,
+  onprogress:progressEvent=>{
+   if(cancelled)throw new Error('Capture cancelled');
+   if(progressEvent?.type==='stage-started')note('SingleFile stage: '+(progressEvent.detail?.action||progressEvent.detail?.name||'processing'));
+   if(progressEvent?.type==='resource-loaded')resourceCount++;
+  }
+ };
+ const result=await chrome.scripting.executeScript({
+  target:{tabId:tab.id},world:'MAIN',args:[config],
+  func:async(options)=>{
+   if(!globalThis.singlefile||typeof globalThis.singlefile.getPageData!=='function')throw new Error('SingleFile core did not initialize.');
+   return await globalThis.singlefile.getPageData(options);
+  }
+ });
+ const pageData=result?.[0]?.result;
+ if(!pageData)throw new Error('SingleFile returned no page data.');
+ if(pageData.content==null)throw new Error('SingleFile returned no HTML content.');
+ return pageData;
+}
 async function capture(){
  cancelled=false;report=[];resourceCount=0;frameCount=1;totalResourceBytes=0;outputHTML='';$('log').textContent='';$('capture').disabled=true;$('cancel').disabled=false;$('save').disabled=true;$('preview').disabled=true;progress(3);
  try{
   const tab=await getActiveTab();$('pageTitle').textContent=tab.title||'Untitled page';$('pageUrl').textContent=tab.url||'';
   if(!/^https?:/.test(tab.url||''))throw Error('This page cannot be captured (browser internal pages and extension pages are restricted).');
-  say('Reading rendered page…');
-  const results=await chrome.scripting.executeScript({target:{tabId:tab.id,allFrames:$('frames').checked},func:collectPage});
-  if(!results.length)throw Error('No page content was returned. Try reloading the tab.');
-  frameCount=results.length;const frameDocs=results.map(item=>({frameId:item.frameId,...item.result})).filter(x=>x.html);
-  const main=frameDocs.find(x=>x.frameId===0)||frameDocs[0];if(!main)throw Error('Main document could not be read.');
-  note('Captured live DOM: '+main.title+' · '+main.url);
-  if(main.dynamic){note('Dynamic state: '+main.dynamic.formState+' form controls, '+main.dynamic.canvasCount+' canvas snapshots, '+main.dynamic.shadowCount+' open shadow roots.')}
-  if(frameDocs.length>1)note('Accessible frames captured: '+(frameDocs.length-1));
-  progress(18);say('Embedding resources and scripts…');
-  const childByURL=new Map();for(const child of frameDocs)if(child!==main){const key=child.url; if(!childByURL.has(key))childByURL.set(key,[]);childByURL.get(key).push(child)}
-  let html=main.html;
-  // Process child documents independently, then replace corresponding iframe URLs with data documents.
-  const parser=new DOMParser(),mainDoc=parser.parseFromString(html,'text/html');
-  if($('frames').checked){
-   for(const iframe of mainDoc.querySelectorAll('iframe[src]')){const target=absolute(iframe.getAttribute('src'),main.url),matches=childByURL.get(target);if(!matches?.length)continue;const child=matches.shift();try{const childHTML=await processDocument(child.html,child.url,'frame');iframe.setAttribute('src',await textDataURL(childHTML));iframe.removeAttribute('srcdoc');}catch(error){note('Frame processing failed: '+target+' ('+error.message+')')}}
-   html='<!doctype html>\n'+mainDoc.documentElement.outerHTML;
-  }
-  outputHTML=await processDocument(html,main.url,'main');
-  auditHTML(outputHTML,main.url);
+  say('Initializing SingleFile capture engine…');
+  note('Engine: SingleFile-MV3 upstream core');
+  note('Page: '+tab.url);
+  const data=await singleFileCapture(tab);
   if(cancelled)throw Error('Capture cancelled');
-  const size=bytes(outputHTML);$('statResources').textContent=resourceCount+' resources';$('statSize').textContent=(size/1024).toFixed(0)+' KB';$('statFrames').textContent=frameCount+' frame'+(frameCount===1?'':'s');
-  progress(100);say('Capture complete. Review the report, then preview or save.', 'good');
-  if(!report.length)note('No known unresolved dependencies were detected. This is not a guarantee of complete offline behavior.');
+  outputHTML=typeof data.content==='string'?data.content:new TextDecoder().decode(new Uint8Array(data.content));
+  const audit=auditHTML(outputHTML,tab.url);
+  const manifest=data.manifest||{};
+  if(manifest.timings)note('SingleFile manifest metadata included.');
+  if(data.resources)note('Core reported '+Object.keys(data.resources).length+' resources.');
+  if(resourceCount===0)resourceCount=Number(data.resources?.length||0);
+  frameCount=(outputHTML.match(/<iframe\b|<frame\b/gi)||[]).length+1;
+  const size=bytes(outputHTML);$('statResources').textContent=resourceCount+' resources';$('statSize').textContent=(size/1024).toFixed(0)+' KB';$('statFrames').textContent=frameCount+' frames detected';
+  progress(100);say('SingleFile capture complete. Review diagnostics before saving.','good');
+  if(audit===0)note('No unresolved static HTTP(S) references detected; this is not proof of full application functionality.');
   $('save').disabled=false;$('preview').disabled=false;
- }catch(error){say(error.message,'warn');note('ERROR: '+error.message);progress(0)}
- finally{$('capture').disabled=false;$('cancel').disabled=true}
+ }catch(error){
+  say('SingleFile capture failed: '+(error?.message||error),'warn');note('ERROR: '+(error?.stack||error));progress(0);
+ }finally{$('capture').disabled=false;$('cancel').disabled=true}
 }
 $('capture').addEventListener('click',capture);
 $('highlight').addEventListener('change',event=>setDynamicHighlight(event.target.checked).catch(error=>{event.target.checked=false;say('Highlighting unavailable: '+error.message,'warn')}));
