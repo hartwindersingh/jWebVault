@@ -48,7 +48,6 @@ async function processDocument(html,base,label){
    try{const response=await fetch(target,{credentials:'include'});if(!response.ok)throw Error('HTTP '+response.status);const code=await response.text();const embedded=doc.createElement('script');for(const attr of [...script.attributes])if(attr.name!=='src'&&attr.name!=='integrity'&&attr.name!=='crossorigin')embedded.setAttribute(attr.name,attr.value);if(script.async||script.defer||script.noModule){embedded.src=await toDataURL(new Blob([code],{type:'text/javascript'}));note('Scheduled classic script embedded as a data URL: '+target)}else{embedded.textContent=code.replace(/<\/script/gi,'<\\/script')}script.replaceWith(embedded);resourceCount++;}
    catch(error){note('Script unavailable: '+target+' ('+error.message+')')}
   }
-  }
  }else if(doc.querySelector('script[src]'))note('External scripts were not embedded (option disabled).');
  // Report advanced constructs that cannot be guaranteed offline.
  if(doc.querySelector('meta[http-equiv="Content-Security-Policy" i]'))note('Content Security Policy meta tag detected; it may block embedded scripts or data URLs offline.');
