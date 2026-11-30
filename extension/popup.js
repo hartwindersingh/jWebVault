@@ -9,12 +9,14 @@ const toDataURL=blob=>new Promise((resolve,reject)=>{const reader=new FileReader
 const textDataURL=text=>toDataURL(new Blob([text],{type:'text/html;charset=utf-8'}));
 const isData=value=>/^(data:|blob:|javascript:|#)/i.test(value||'');
 const absolute=(value,base)=>{try{return new URL(value,base).href}catch{return null}};
-async function fetchBlob(url,kind='resource'){if(cancelled)throw Error('Capture cancelled');const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000);let response;try{response=await fetch(url,{credentials:'include',redirect:'follow',signal:controller.signal})}finally{clearTimeout(timer)}if(!response.ok)throw Error('HTTP '+response.status);const blob=await response.blob();if(blob.size>12*1024*1024)throw Error('resource exceeds 12 MB safety limit');if(totalResourceBytes+blob.size>80*1024*1024)throw Error('capture reached the 80 MB total resource limit');totalResourceBytes+=blob.size;resourceCount++;return {data:await toDataURL(blob),blob,url:response.url||url,kind};}
+async function request(url){if(cancelled)throw Error('Capture cancelled');const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000);try{const response=await fetch(url,{credentials:'include',redirect:'follow',signal:controller.signal});if(!response.ok)throw Error('HTTP '+response.status);return response}finally{clearTimeout(timer)}}
+async function fetchBlob(url,kind='resource'){const response=await request(url),blob=await response.blob();if(blob.size>12*1024*1024)throw Error('resource exceeds 12 MB safety limit');if(totalResourceBytes+blob.size>80*1024*1024)throw Error('capture reached the 80 MB total resource limit');totalResourceBytes+=blob.size;resourceCount++;return {data:await toDataURL(blob),blob,url:response.url||url,kind};}
+async function fetchText(url,kind='text'){const response=await request(url),text=await response.text(),size=bytes(text);if(size>12*1024*1024)throw Error('resource exceeds 12 MB safety limit');if(totalResourceBytes+size>80*1024*1024)throw Error('capture reached the 80 MB total resource limit');totalResourceBytes+=size;resourceCount++;return {text,url:response.url||url,kind};}
 async function inlineCSS(css,base,depth=0,seen=new Set()){
  if(depth>4)return css;
  const importPattern=/@import\s+(?:url\(\s*)?(['"])(.*?)\1\s*\)?\s*([^;]*);/gi;
  let match,imports=[];while((match=importPattern.exec(css))!==null)imports.push({full:match[0],url:match[2],media:match[3]});
- for(const item of imports){const target=absolute(item.url,base);if(!target||seen.has(target))continue;seen.add(target);try{const response=await fetch(target,{credentials:'include'});if(!response.ok)throw Error('HTTP '+response.status);const nested=await inlineCSS(await response.text(),response.url||target,depth+1,seen);css=css.replace(item.full,item.media?'@media '+item.media+'{'+nested+'}':nested);resourceCount++;}catch(error){note('CSS import unavailable: '+target+' ('+error.message+')')}}
+ for(const item of imports){const target=absolute(item.url,base);if(!target||seen.has(target))continue;seen.add(target);try{const response=await fetchText(target,'css-import');const nested=await inlineCSS(response.text,response.url||target,depth+1,seen);css=css.replace(item.full,item.media?'@media '+item.media+'{'+nested+'}':nested);}catch(error){note('CSS import unavailable: '+target+' ('+error.message+')')}}
  const urlPattern=/url\(\s*(['"]?)(.*?)\1\s*\)/gi;let output='',last=0;const matches=[...css.matchAll(urlPattern)];
  for(const m of matches){output+=css.slice(last,m.index);const raw=m[2].trim();if(isData(raw)){output+=m[0];last=m.index+m[0].length;continue}const target=absolute(raw,base);if(!target){output+=m[0];last=m.index+m[0].length;continue}try{const result=await fetchBlob(target,'css-asset');output+='url("'+result.data+'")';}catch(error){note('CSS asset unavailable: '+target+' ('+error.message+')');output+=m[0]}last=m.index+m[0].length;}
  return output+css.slice(last);
@@ -27,7 +29,7 @@ async function processDocument(html,base,label){
  if($('styles').checked){
   for(const link of [...doc.querySelectorAll('link[rel~="stylesheet"][href]')]){
    const target=absolute(link.getAttribute('href'),base);if(!target)continue;
-   try{const response=await fetch(target,{credentials:'include'});if(!response.ok)throw Error('HTTP '+response.status);const css=await inlineCSS(await response.text(),response.url||target);const style=doc.createElement('style');style.textContent=css;link.replaceWith(style);resourceCount++;}
+   try{const response=await fetchText(target,'stylesheet');const css=await inlineCSS(response.text,response.url||target);const style=doc.createElement('style');style.textContent=css;link.replaceWith(style);}
    catch(error){note('Stylesheet unavailable: '+target+' ('+error.message+')')}
   }
   for(const style of doc.querySelectorAll('style'))style.textContent=await inlineCSS(style.textContent,base);
@@ -45,7 +47,7 @@ async function processDocument(html,base,label){
   for(const script of [...doc.querySelectorAll('script[src]')]){
    const source=script.getAttribute('src');if(script.type==='module'){note('ES module left external; module graph rewriting is not yet supported: '+source);continue}
    const target=absolute(source,base);if(!target)continue;
-   try{const response=await fetch(target,{credentials:'include'});if(!response.ok)throw Error('HTTP '+response.status);const code=await response.text();const embedded=doc.createElement('script');for(const attr of [...script.attributes])if(attr.name!=='src'&&attr.name!=='integrity'&&attr.name!=='crossorigin')embedded.setAttribute(attr.name,attr.value);if(script.async||script.defer||script.noModule){embedded.src=await toDataURL(new Blob([code],{type:'text/javascript'}));note('Scheduled classic script embedded as a data URL: '+target)}else{embedded.textContent=code.replace(/<\/script/gi,'<\\/script')}script.replaceWith(embedded);resourceCount++;}
+   try{const response=await fetchText(target,'script');const code=response.text;const embedded=doc.createElement('script');for(const attr of [...script.attributes])if(attr.name!=='src'&&attr.name!=='integrity'&&attr.name!=='crossorigin')embedded.setAttribute(attr.name,attr.value);if(script.async||script.defer||script.noModule){embedded.src=await toDataURL(new Blob([code],{type:'text/javascript'}));note('Scheduled classic script embedded as a data URL: '+target)}else{embedded.textContent=code.replace(/<\/script/gi,'<\\/script')}script.replaceWith(embedded);}
    catch(error){note('Script unavailable: '+target+' ('+error.message+')')}
   }
  }else if(doc.querySelector('script[src]'))note('External scripts were not embedded (option disabled).');
