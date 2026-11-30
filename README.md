@@ -25,6 +25,7 @@ No Node.js or build step is involved.
 ## Capture features
 
 - Captures the live DOM of the active tab, not just the original response source.
+- Optional live DOM-mutation highlighting outlines elements as the page updates; the overlay is removed from the exported snapshot.
 - Reads current form values, selected options and checked states.
 - Attempts to snapshot canvas elements as PNG images.
 - Serializes open Shadow DOM roots using declarative shadow DOM templates.
@@ -34,6 +35,7 @@ No Node.js or build step is involved.
 - Embeds image `srcset` candidates when they can be fetched.
 - Offers independent switches for frames, scripts and styles/resources.
 - Produces one HTML file and reports unresolved external references, module graphs, CSP constraints and other known limitations.
+- Applies a 20-second per-resource timeout, a 12 MB per-resource cap and an 80 MB resource-total cap to avoid unbounded captures.
 - Includes a standalone local-file workflow in the root `index.html`.
 
 ## Permissions and privacy
