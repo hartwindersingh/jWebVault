@@ -1,0 +1,5 @@
+Third-party notices
+
+No third-party JavaScript libraries are bundled in the current jWebVault index.html build.
+
+The README discusses a possible future integration with SingleFile. No SingleFile source code is included in this initial commit. SingleFile is a separate project distributed under AGPL-3.0; any future incorporation must retain its licence and attribution notices and comply with the licence terms.
