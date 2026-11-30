@@ -1,0 +1,107 @@
+'use strict';
+const $=id=>document.getElementById(id);
+let outputHTML='',cancelled=false,report=[],resourceCount=0,frameCount=1;
+const say=(message,kind='')=>{$('status').textContent=message;$('status').className='status '+kind};
+const note=message=>{report.push(message);$('log').textContent=report.join('\n');$('log').scrollTop=$('log').scrollHeight};
+const progress=(value)=>{$('bar').style.width=Math.max(0,Math.min(100,value))+'%'};
+const bytes=text=>new Blob([text]).size;
+const toDataURL=blob=>new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(reader.error);reader.readAsDataURL(blob)});
+const textDataURL=text=>toDataURL(new Blob([text],{type:'text/html;charset=utf-8'}));
+const isData=value=>/^(data:|blob:|javascript:|#)/i.test(value||'');
+const absolute=(value,base)=>{try{return new URL(value,base).href}catch{return null}};
+async function fetchBlob(url,kind='resource'){if(cancelled)throw Error('Capture cancelled');const response=await fetch(url,{credentials:'include',redirect:'follow'});if(!response.ok)throw Error('HTTP '+response.status);const blob=await response.blob();if(blob.size>12*1024*1024)throw Error('resource exceeds 12 MB safety limit');resourceCount++;return {data:await toDataURL(blob),blob,url:response.url||url,kind};}
+async function inlineCSS(css,base,depth=0,seen=new Set()){
+ if(depth>4)return css;
+ const importPattern=/@import\s+(?:url\(\s*)?(['"])(.*?)\1\s*\)?\s*([^;]*);/gi;
+ let match,imports=[];while((match=importPattern.exec(css))!==null)imports.push({full:match[0],url:match[2],media:match[3]});
+ for(const item of imports){const target=absolute(item.url,base);if(!target||seen.has(target))continue;seen.add(target);try{const response=await fetch(target,{credentials:'include'});if(!response.ok)throw Error('HTTP '+response.status);const nested=await inlineCSS(await response.text(),response.url||target,depth+1,seen);css=css.replace(item.full,item.media?'@media '+item.media+'{'+nested+'}':nested);resourceCount++;}catch(error){note('CSS import unavailable: '+target+' ('+error.message+')')}}
+ const urlPattern=/url\(\s*(['"]?)(.*?)\1\s*\)/gi;let output='',last=0;const matches=[...css.matchAll(urlPattern)];
+ for(const m of matches){output+=css.slice(last,m.index);const raw=m[2].trim();if(isData(raw)){output+=m[0];last=m.index+m[0].length;continue}const target=absolute(raw,base);if(!target){output+=m[0];last=m.index+m[0].length;continue}try{const result=await fetchBlob(target,'css-asset');output+='url("'+result.data+'")';}catch(error){note('CSS asset unavailable: '+target+' ('+error.message+')');output+=m[0]}last=m.index+m[0].length;}
+ return output+css.slice(last);
+}
+async function embedSrcset(element,base){const value=element.getAttribute('srcset');if(!value)return;const candidates=value.split(',').map(s=>s.trim()).filter(Boolean);const rebuilt=[];for(const candidate of candidates){const parts=candidate.split(/\s+/),url=parts.shift(),target=absolute(url,base);if(!target||isData(url)){rebuilt.push(candidate);continue}try{const result=await fetchBlob(target,'srcset');rebuilt.push(result.data+(parts.length?' '+parts.join(' '):''));}catch(error){note('srcset item unavailable: '+target)} }element.setAttribute('srcset',rebuilt.join(', '));}
+async function processDocument(html,base,label){
+ const doc=new DOMParser().parseFromString(html,'text/html');
+ let baseEl=doc.querySelector('base');if(!baseEl){baseEl=doc.createElement('base');doc.head.prepend(baseEl)}baseEl.href=base;
+ // Embed CSS files and inline CSS url() references.
+ if($('styles').checked){
+  for(const link of [...doc.querySelectorAll('link[rel~="stylesheet"][href]')]){
+   const target=absolute(link.getAttribute('href'),base);if(!target)continue;
+   try{const response=await fetch(target,{credentials:'include'});if(!response.ok)throw Error('HTTP '+response.status);const css=await inlineCSS(await response.text(),response.url||target);const style=doc.createElement('style');style.textContent=css;link.replaceWith(style);resourceCount++;}
+   catch(error){note('Stylesheet unavailable: '+target+' ('+error.message+')')}
+  }
+  for(const style of doc.querySelectorAll('style'))style.textContent=await inlineCSS(style.textContent,base);
+  for(const el of doc.querySelectorAll('[style]'))el.setAttribute('style',await inlineCSS(el.getAttribute('style'),base));
+ }
+ // Common resource-bearing attributes. Keep navigation links untouched.
+ if($('styles').checked){
+  const pairs=[['img','src'],['source','src'],['video','src'],['video','poster'],['audio','src'],['track','src'],['input[type="image"]','src'],['embed','src'],['object','data'],['link[rel~="icon"]','href']];
+  for(const [selector,attribute] of pairs){for(const el of [...doc.querySelectorAll(selector+'['+attribute+']')]){const value=el.getAttribute(attribute);if(!value||isData(value))continue;const target=absolute(value,base);if(!target)continue;try{const result=await fetchBlob(target);el.setAttribute(attribute,result.data)}catch(error){note('Resource unavailable: '+target+' ('+error.message+')')}}
+  }
+  for(const el of doc.querySelectorAll('img[srcset],source[srcset]'))await embedSrcset(el,base);
+ }
+ // Embed classic scripts; module graphs remain external and are explicitly reported.
+ if($('scripts').checked){
+  for(const script of [...doc.querySelectorAll('script[src]')]){
+   const source=script.getAttribute('src');if(script.type==='module'||script.noModule){note('Module/noModule script left external; module graph rewriting is not yet supported: '+source);continue}
+   const target=absolute(source,base);if(!target)continue;
+   try{const response=await fetch(target,{credentials:'include'});if(!response.ok)throw Error('HTTP '+response.status);const code=(await response.text()).replace(/<\/script/gi,'<\\/script');const replacement=doc.createElement('script');for(const attr of [...script.attributes])if(attr.name!=='src'&&attr.name!=='integrity'&&attr.name!=='crossorigin')replacement.setAttribute(attr.name,attr.value);replacement.textContent=code;script.replaceWith(replacement);resourceCount++;}
+   catch(error){note('Script unavailable: '+target+' ('+error.message+')')}
+  }
+ }else if(doc.querySelector('script[src]'))note('External scripts were not embedded (option disabled).');
+ // Report advanced constructs that cannot be guaranteed offline.
+ if(doc.querySelector('script[type="importmap"],link[rel="modulepreload"]'))note('Import maps/modulepreload found: verify module dependencies manually.');
+ if(doc.querySelector('script[type="module"]'))note('ES modules found: static/dynamic imports are not rewritten in this build.');
+ if(doc.querySelector('[src^="blob:"], [href^="blob:"]'))note('Blob URLs found: runtime-created resources may not survive export.');
+ if(doc.querySelector('iframe[srcdoc]'))note('Inline srcdoc frames detected; check their scripts and resources in preview.');
+ return '<!doctype html>\n'+doc.documentElement.outerHTML;
+}
+function collectPage(){
+ const root=document.documentElement.cloneNode(true);
+ const original=[...document.querySelectorAll('*')],cloned=[...root.querySelectorAll('*')];
+ for(let i=0;i<original.length;i++){const a=original[i],b=cloned[i];if(!b)continue;
+  if(a instanceof HTMLInputElement){b.setAttribute('value',a.value);if(a.checked)b.setAttribute('checked','');else b.removeAttribute('checked')}
+  if(a instanceof HTMLTextAreaElement)b.textContent=a.value;
+  if(a instanceof HTMLSelectElement)[...b.options].forEach((o,n)=>{if(a.options[n]?.selected)o.setAttribute('selected','');else o.removeAttribute('selected')});
+  if(a instanceof HTMLCanvasElement){try{const img=document.createElement('img');img.src=a.toDataURL('image/png');img.setAttribute('alt','Captured canvas');b.replaceWith(img)}catch{}}
+  if(a.shadowRoot){const template=document.createElement('template');template.setAttribute('shadowrootmode','open');template.innerHTML=a.shadowRoot.innerHTML;b.append(template)}
+ }
+ return {html:'<!doctype html>\n'+root.outerHTML,url:location.href,title:document.title};
+}
+async function getActiveTab(){const tabs=await chrome.tabs.query({active:true,lastFocusedWindow:true});if(!tabs[0]?.id)throw Error('No active tab found');return tabs[0]}
+async function capture(){
+ cancelled=false;report=[];resourceCount=0;frameCount=1;outputHTML='';$('log').textContent='';$('capture').disabled=true;$('cancel').disabled=false;$('save').disabled=true;$('preview').disabled=true;progress(3);
+ try{
+  const tab=await getActiveTab();$('pageTitle').textContent=tab.title||'Untitled page';$('pageUrl').textContent=tab.url||'';
+  if(!/^https?:/.test(tab.url||''))throw Error('This page cannot be captured (browser internal pages and extension pages are restricted).');
+  say('Reading rendered page…');
+  const results=await chrome.scripting.executeScript({target:{tabId:tab.id,allFrames:$('frames').checked},func:collectPage});
+  if(!results.length)throw Error('No page content was returned. Try reloading the tab.');
+  frameCount=results.length;const frameDocs=results.map(item=>({frameId:item.frameId,...item.result})).filter(x=>x.html);
+  const main=frameDocs.find(x=>x.frameId===0)||frameDocs[0];if(!main)throw Error('Main document could not be read.');
+  note('Captured live DOM: '+main.title+' · '+main.url);
+  if(frameDocs.length>1)note('Accessible frames captured: '+(frameDocs.length-1));
+  progress(18);say('Embedding resources and scripts…');
+  const childByURL=new Map();for(const child of frameDocs)if(child!==main){const key=child.url; if(!childByURL.has(key))childByURL.set(key,[]);childByURL.get(key).push(child)}
+  let html=main.html;
+  // Process child documents independently, then replace corresponding iframe URLs with data documents.
+  const parser=new DOMParser(),mainDoc=parser.parseFromString(html,'text/html');
+  if($('frames').checked){
+   for(const iframe of mainDoc.querySelectorAll('iframe[src]')){const target=absolute(iframe.getAttribute('src'),main.url),matches=childByURL.get(target);if(!matches?.length)continue;const child=matches.shift();try{const childHTML=await processDocument(child.html,child.url,'frame');iframe.setAttribute('src',await textDataURL(childHTML));iframe.removeAttribute('srcdoc');}catch(error){note('Frame processing failed: '+target+' ('+error.message+')')}}
+   html='<!doctype html>\n'+mainDoc.documentElement.outerHTML;
+  }
+  outputHTML=await processDocument(html,main.url,'main');
+  if(cancelled)throw Error('Capture cancelled');
+  const size=bytes(outputHTML);$('statResources').textContent=resourceCount+' resources';$('statSize').textContent=(size/1024).toFixed(0)+' KB';$('statFrames').textContent=frameCount+' frame'+(frameCount===1?'':'s');
+  progress(100);say('Capture complete. Review the report, then preview or save.', 'good');
+  if(!report.length)note('No known unresolved dependencies were detected. This is not a guarantee of complete offline behavior.');
+  $('save').disabled=false;$('preview').disabled=false;
+ }catch(error){say(error.message,'warn');note('ERROR: '+error.message);progress(0)}
+ finally{$('capture').disabled=false;$('cancel').disabled=true}
+}
+$('capture').addEventListener('click',capture);
+$('cancel').addEventListener('click',()=>{cancelled=true;say('Cancelling after the current resource…','warn')});
+$('clearLog').addEventListener('click',()=>{report=[];$('log').textContent='Report cleared.'});
+$('save').addEventListener('click',async()=>{if(!outputHTML)return;const tab=await getActiveTab();const blob=new Blob([outputHTML],{type:'text/html;charset=utf-8'});const url=URL.createObjectURL(blob);const safe=(tab.title||'page').replace(/[\\/:*?"<>|]+/g,'_').trim().slice(0,90)||'page';try{await chrome.downloads.download({url,filename:'jWebVault/'+safe+'.html',saveAs:true});say('Download started.','good')}catch(error){say('Download failed: '+error.message,'warn')}setTimeout(()=>URL.revokeObjectURL(url),60000)});
+$('preview').addEventListener('click',async()=>{if(!outputHTML)return;const url=URL.createObjectURL(new Blob([outputHTML],{type:'text/html'}));await chrome.tabs.create({url});});
+(async()=>{try{const tab=await getActiveTab();$('pageTitle').textContent=tab.title||'Untitled page';$('pageUrl').textContent=tab.url||''}catch(error){$('pageTitle').textContent='No capturable tab';$('pageUrl').textContent=error.message}})();
