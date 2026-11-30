@@ -1,12 +1,13 @@
 {
   "manifest_version": 3,
   "name": "jWebVault Capture",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Capture the currently open page and its accessible resources into a portable offline HTML file.",
   "permissions": [
     "activeTab",
     "scripting",
-    "downloads"
+    "downloads",
+    "storage"
   ],
   "host_permissions": [
     "<all_urls>"
@@ -14,5 +15,45 @@
   "action": {
     "default_title": "Capture with jWebVault",
     "default_popup": "popup.html"
-  }
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "run_at": "document_start",
+      "js": [
+        "../vendor/singlefile/single-file-frames.bundle.js"
+      ],
+      "all_frames": true,
+      "match_about_blank": true,
+      "match_origin_as_fallback": true
+    },
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "run_at": "document_start",
+      "js": [
+        "../vendor/singlefile/single-file-hooks-frames.js"
+      ],
+      "all_frames": true,
+      "match_about_blank": true,
+      "match_origin_as_fallback": true,
+      "world": "MAIN"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "vendor/singlefile/single-file.js",
+        "vendor/singlefile/single-file-frames.bundle.js",
+        "vendor/singlefile/single-file-hooks-frames.js",
+        "vendor/singlefile/single-file-bootstrap.bundle.js"
+      ],
+      "matches": [
+        "<all_urls>"
+      ]
+    }
+  ]
 }
