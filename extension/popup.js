@@ -108,6 +108,51 @@ async function injectSingleFileCore(tabId){
  // web_accessible_resources are served from the extension root; inject by file path in MAIN world.
  await chrome.scripting.executeScript({target:{tabId},world:'MAIN',files:['../vendor/singlefile/single-file.js']});
 }
+async function installSingleFileBridge(tabId){
+ await chrome.scripting.executeScript({
+  target:{tabId},world:'MAIN',
+  func:()=>{
+   if(globalThis.__jwvSingleFileBridgeInstalled)return;
+   const fetchReferrer=Boolean(window.wrappedJSObject);
+   const maxChunk=8*1024*1024;
+   let nextId=1;
+   const pending=new Map();
+   const originalFetch=window.fetch.bind(window);
+   const adapter=async(url,options={},allowExtensionBridge=true)=>{
+    const target=String(url);
+    try{
+     const response=await originalFetch(target,{cache:options.cache||'force-cache',headers:options.headers,referrerPolicy:options.referrerPolicy||'strict-origin-when-cross-origin'});
+     if([401,403,404].includes(response.status)&&!options.referrer){
+      return originalFetch(target,{cache:options.cache||'force-cache',headers:options.headers,referrerPolicy:'no-referrer'});
+     }
+     return response;
+    }catch(error){
+     if(!allowExtensionBridge)throw error;
+     const requestId=nextId++;
+     const promise=new Promise((resolve,reject)=>pending.set(requestId,{resolve,reject,chunks:[],status:0,headers:[]}));
+     const listener=event=>{
+      let data=event.detail;try{if(typeof data==='string')data=JSON.parse(data)}catch{}
+      if(!data||data.requestId!==requestId)return;
+      document.removeEventListener('single-file-response-fetch',listener,false);
+      const responseEvent=new CustomEvent('single-file-request-fetch',{detail:JSON.stringify({url:target,options})});
+      document.dispatchEvent(responseEvent);
+     };
+     // Use SingleFile's page hooks event channel to reach the content-script fetch bridge.
+     document.addEventListener('single-file-response-fetch',listener,false);
+     document.dispatchEvent(new CustomEvent('single-file-request-fetch',{detail:JSON.stringify({url:target,options})}));
+     const result=await promise;
+     return new Response(new Uint8Array(result.bytes),{status:result.status||200,headers:result.headers});
+    }
+   };
+   const frameFetch=async(url,options={})=>{
+    const response=await adapter(url,options,true);
+    return response;
+   };
+   globalThis.__jwvSingleFileBridgeInstalled=true;
+   globalThis.__jwvSingleFileFetch={fetch:adapter,frameFetch};
+  }
+ });
+}
 async function singleFileCapture(tab){
  const corePath='vendor/singlefile/single-file.js';
  await chrome.scripting.executeScript({target:{tabId:tab.id},world:'MAIN',files:[corePath]});
