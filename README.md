@@ -34,6 +34,7 @@ No Node.js or build step is involved.
 - Embeds linked stylesheets, nested CSS imports, CSS `url(...)` assets, inline styles and common images/media resources.
 - Embeds image `srcset` candidates when they can be fetched.
 - Offers independent switches for frames, scripts and styles/resources.
+- Opens a sandboxed, network-restricted offline preview so broken remote dependencies are easier to identify before saving.
 - Produces one HTML file and reports unresolved external references, module graphs, CSP constraints and other known limitations.
 - Applies a 20-second per-resource timeout, a 12 MB per-resource cap and an 80 MB resource-total cap to avoid unbounded captures.
 - Includes a standalone local-file workflow in the root `index.html`.
