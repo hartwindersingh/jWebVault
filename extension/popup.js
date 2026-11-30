@@ -19,7 +19,7 @@ async function inlineCSS(css,base,depth=0,seen=new Set()){
  for(const m of matches){output+=css.slice(last,m.index);const raw=m[2].trim();if(isData(raw)){output+=m[0];last=m.index+m[0].length;continue}const target=absolute(raw,base);if(!target){output+=m[0];last=m.index+m[0].length;continue}try{const result=await fetchBlob(target,'css-asset');output+='url("'+result.data+'")';}catch(error){note('CSS asset unavailable: '+target+' ('+error.message+')');output+=m[0]}last=m.index+m[0].length;}
  return output+css.slice(last);
 }
-async function embedSrcset(element,base){const value=element.getAttribute('srcset');if(!value)return;const candidates=value.split(',').map(s=>s.trim()).filter(Boolean);const rebuilt=[];for(const candidate of candidates){const parts=candidate.split(/\s+/),url=parts.shift(),target=absolute(url,base);if(!target||isData(url)){rebuilt.push(candidate);continue}try{const result=await fetchBlob(target,'srcset');rebuilt.push(result.data+(parts.length?' '+parts.join(' '):''));}catch(error){note('srcset item unavailable: '+target)} }element.setAttribute('srcset',rebuilt.join(', '));}
+async function embedSrcset(element,base){const value=element.getAttribute('srcset');if(!value)return;if(value.includes('data:')){note('Existing data-URL srcset left unchanged.');return}const candidates=value.split(',').map(s=>s.trim()).filter(Boolean);const rebuilt=[];for(const candidate of candidates){const parts=candidate.split(/\s+/),url=parts.shift(),target=absolute(url,base);if(!target||isData(url)){rebuilt.push(candidate);continue}try{const result=await fetchBlob(target,'srcset');rebuilt.push(result.data+(parts.length?' '+parts.join(' '):''));}catch(error){note('srcset item unavailable: '+target)} }element.setAttribute('srcset',rebuilt.join(', '));}
 async function processDocument(html,base,label){
  const doc=new DOMParser().parseFromString(html,'text/html');
  let baseEl=doc.querySelector('base');if(!baseEl){baseEl=doc.createElement('base');doc.head.prepend(baseEl)}baseEl.href=base;
@@ -50,7 +50,9 @@ async function processDocument(html,base,label){
   }
  }else if(doc.querySelector('script[src]'))note('External scripts were not embedded (option disabled).');
  // Report advanced constructs that cannot be guaranteed offline.
+ if(doc.querySelector('meta[http-equiv="Content-Security-Policy" i]'))note('Content Security Policy meta tag detected; it may block embedded scripts or data URLs offline.');
  if(doc.querySelector('script[type="importmap"],link[rel="modulepreload"]'))note('Import maps/modulepreload found: verify module dependencies manually.');
+ if(doc.querySelector('script[src*="service-worker"],link[rel="manifest"]'))note('Service worker/web app manifest reference found; offline registration and cache behavior are not reproduced.');
  if(doc.querySelector('script[type="module"]'))note('ES modules found: static/dynamic imports are not rewritten in this build.');
  if(doc.querySelector('[src^="blob:"], [href^="blob:"]'))note('Blob URLs found: runtime-created resources may not survive export.');
  if(doc.querySelector('iframe[srcdoc]'))note('Inline srcdoc frames detected; check their scripts and resources in preview.');
