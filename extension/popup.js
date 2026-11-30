@@ -1,6 +1,6 @@
 'use strict';
 const $=id=>document.getElementById(id);
-let outputHTML='',cancelled=false,report=[],resourceCount=0,frameCount=1;
+let outputHTML='',cancelled=false,report=[],resourceCount=0,frameCount=1,totalResourceBytes=0;
 const say=(message,kind='')=>{$('status').textContent=message;$('status').className='status '+kind};
 const note=message=>{report.push(message);$('log').textContent=report.join('\n');$('log').scrollTop=$('log').scrollHeight};
 const progress=(value)=>{$('bar').style.width=Math.max(0,Math.min(100,value))+'%'};
@@ -9,7 +9,7 @@ const toDataURL=blob=>new Promise((resolve,reject)=>{const reader=new FileReader
 const textDataURL=text=>toDataURL(new Blob([text],{type:'text/html;charset=utf-8'}));
 const isData=value=>/^(data:|blob:|javascript:|#)/i.test(value||'');
 const absolute=(value,base)=>{try{return new URL(value,base).href}catch{return null}};
-async function fetchBlob(url,kind='resource'){if(cancelled)throw Error('Capture cancelled');const response=await fetch(url,{credentials:'include',redirect:'follow'});if(!response.ok)throw Error('HTTP '+response.status);const blob=await response.blob();if(blob.size>12*1024*1024)throw Error('resource exceeds 12 MB safety limit');resourceCount++;return {data:await toDataURL(blob),blob,url:response.url||url,kind};}
+async function fetchBlob(url,kind='resource'){if(cancelled)throw Error('Capture cancelled');const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000);let response;try{response=await fetch(url,{credentials:'include',redirect:'follow',signal:controller.signal})}finally{clearTimeout(timer)}if(!response.ok)throw Error('HTTP '+response.status);const blob=await response.blob();if(blob.size>12*1024*1024)throw Error('resource exceeds 12 MB safety limit');if(totalResourceBytes+blob.size>80*1024*1024)throw Error('capture reached the 80 MB total resource limit');totalResourceBytes+=blob.size;resourceCount++;return {data:await toDataURL(blob),blob,url:response.url||url,kind};}
 async function inlineCSS(css,base,depth=0,seen=new Set()){
  if(depth>4)return css;
  const importPattern=/@import\s+(?:url\(\s*)?(['"])(.*?)\1\s*\)?\s*([^;]*);/gi;
@@ -86,7 +86,7 @@ async function setDynamicHighlight(enabled){
  say(enabled?'Live DOM-change highlighting is active on the page.':'Live DOM-change highlighting stopped.','good');
 }
 function collectPage(){
- const root=document.documentElement.cloneNode(true);root.querySelectorAll('#__jwv_mutation_style, .__jwv_mutation_mark').forEach(el=>{if(el.id==='__jwv_mutation_style')el.remove();else el.classList.remove('__jwv_mutation_mark')});let formState=0,canvasCount=0,shadowCount=0;
+ const root=document.documentElement.cloneNode(true);root.classList.remove('__jwv_mutation_mark');root.querySelectorAll('#__jwv_mutation_style, .__jwv_mutation_mark').forEach(el=>{if(el.id==='__jwv_mutation_style')el.remove();else el.classList.remove('__jwv_mutation_mark')});let formState=0,canvasCount=0,shadowCount=0;
  const original=[...document.querySelectorAll('*')],cloned=[...root.querySelectorAll('*')];
  for(let i=0;i<original.length;i++){const a=original[i],b=cloned[i];if(!b)continue;
   if(a instanceof HTMLInputElement){b.setAttribute('value',a.value);if(a.checked)b.setAttribute('checked','');else b.removeAttribute('checked');formState++}
@@ -99,7 +99,7 @@ function collectPage(){
 }
 async function getActiveTab(){const tabs=await chrome.tabs.query({active:true,lastFocusedWindow:true});if(!tabs[0]?.id)throw Error('No active tab found');return tabs[0]}
 async function capture(){
- cancelled=false;report=[];resourceCount=0;frameCount=1;outputHTML='';$('log').textContent='';$('capture').disabled=true;$('cancel').disabled=false;$('save').disabled=true;$('preview').disabled=true;progress(3);
+ cancelled=false;report=[];resourceCount=0;frameCount=1;totalResourceBytes=0;outputHTML='';$('log').textContent='';$('capture').disabled=true;$('cancel').disabled=false;$('save').disabled=true;$('preview').disabled=true;progress(3);
  try{
   const tab=await getActiveTab();$('pageTitle').textContent=tab.title||'Untitled page';$('pageUrl').textContent=tab.url||'';
   if(!/^https?:/.test(tab.url||''))throw Error('This page cannot be captured (browser internal pages and extension pages are restricted).');
