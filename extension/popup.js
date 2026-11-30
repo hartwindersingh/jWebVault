@@ -57,8 +57,8 @@ async function processDocument(html,base,label){
  if(doc.querySelector('script[src*="service-worker"],link[rel="manifest"]'))note('Service worker/web app manifest reference found; offline registration and cache behavior are not reproduced.');
  if(doc.querySelector('script[type="module"]'))note('ES modules found: static/dynamic imports are not rewritten in this build.');
  const scriptText=[...doc.scripts].map(x=>x.textContent||'').join('\\n');
- if(/\\bimport\\s*\\(/.test(scriptText))note('Dynamic import() detected in inline scripts; downloaded chunks may be missing offline.');
- if(/navigator\\.serviceWorker|new\\s+WebSocket|EventSource\\s*\\(|fetch\\s*\\(|XMLHttpRequest/.test(scriptText))note('Runtime network/API or service-worker code detected; backend-dependent behavior may fail offline.');
+ if(/\bimport\s*\(/.test(scriptText))note('Dynamic import() detected in inline scripts; downloaded chunks may be missing offline.');
+ if(/navigator\.serviceWorker|new\s+WebSocket|EventSource\s*\(|fetch\s*\(|XMLHttpRequest/.test(scriptText))note('Runtime network/API or service-worker code detected; backend-dependent behavior may fail offline.');
  if(doc.querySelector('[src^="blob:"], [href^="blob:"]'))note('Blob URLs found: runtime-created resources may not survive export.');
  if(doc.querySelector('iframe[srcdoc]'))note('Inline srcdoc frames detected; check their scripts and resources in preview.');
  return '<!doctype html>\n'+doc.documentElement.outerHTML;
