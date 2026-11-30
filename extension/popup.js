@@ -43,10 +43,11 @@ async function processDocument(html,base,label){
  // Embed classic scripts; module graphs remain external and are explicitly reported.
  if($('scripts').checked){
   for(const script of [...doc.querySelectorAll('script[src]')]){
-   const source=script.getAttribute('src');if(script.type==='module'||script.noModule){note('Module/noModule script left external; module graph rewriting is not yet supported: '+source);continue}
+   const source=script.getAttribute('src');if(script.type==='module'){note('ES module left external; module graph rewriting is not yet supported: '+source);continue}
    const target=absolute(source,base);if(!target)continue;
-   try{const response=await fetch(target,{credentials:'include'});if(!response.ok)throw Error('HTTP '+response.status);const code=(await response.text()).replace(/<\/script/gi,'<\\/script');const replacement=doc.createElement('script');for(const attr of [...script.attributes])if(attr.name!=='src'&&attr.name!=='integrity'&&attr.name!=='crossorigin')replacement.setAttribute(attr.name,attr.value);replacement.textContent=code;script.replaceWith(replacement);resourceCount++;}
+   try{const response=await fetch(target,{credentials:'include'});if(!response.ok)throw Error('HTTP '+response.status);const code=await response.text();const embedded=doc.createElement('script');for(const attr of [...script.attributes])if(attr.name!=='src'&&attr.name!=='integrity'&&attr.name!=='crossorigin')embedded.setAttribute(attr.name,attr.value);if(script.async||script.defer||script.noModule){embedded.src=await toDataURL(new Blob([code],{type:'text/javascript'}));note('Scheduled classic script embedded as a data URL: '+target)}else{embedded.textContent=code.replace(/<\\/script/gi,'<\\\\/script')}script.replaceWith(embedded);resourceCount++;}
    catch(error){note('Script unavailable: '+target+' ('+error.message+')')}
+  }
   }
  }else if(doc.querySelector('script[src]'))note('External scripts were not embedded (option disabled).');
  // Report advanced constructs that cannot be guaranteed offline.
