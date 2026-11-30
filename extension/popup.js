@@ -58,17 +58,28 @@ async function processDocument(html,base,label){
  if(doc.querySelector('iframe[srcdoc]'))note('Inline srcdoc frames detected; check their scripts and resources in preview.');
  return '<!doctype html>\n'+doc.documentElement.outerHTML;
 }
+function auditHTML(html,base){
+ const doc=new DOMParser().parseFromString(html,'text/html');let remote=0;const seen=new Set();
+ const selectors=[['img[src]','src'],['script[src]','src'],['iframe[src]','src'],['source[src]','src'],['video[poster]','poster'],['audio[src]','src'],['track[src]','src'],['link[rel~="stylesheet"][href]','href'],['link[rel~="preload"][href]','href'],['object[data]','data'],['embed[src]','src']];
+ for(const [selector,attr] of selectors)for(const el of doc.querySelectorAll(selector)){const value=el.getAttribute(attr);if(!value||isData(value))continue;const target=absolute(value,base);if(target&&/^https?:/i.test(target)&&!seen.has(target)){seen.add(target);remote++;note('External dependency remains: '+target)}}
+ const cssText=[...doc.querySelectorAll('style')].map(x=>x.textContent).join('\n')+'\n'+[...doc.querySelectorAll('[style]')].map(x=>x.getAttribute('style')).join('\n');
+ for(const match of cssText.matchAll(/url\(\s*['"]?(https?:[^)'"]+)/gi)){if(!seen.has(match[1])){seen.add(match[1]);remote++;note('External CSS dependency remains: '+match[1])}}
+ if(remote===0)note('Static resource audit: no unresolved HTTP(S) resource URLs found.');
+ else note('Static resource audit: '+remote+' external resource reference(s) remain.');
+ note('Runtime-generated fetches, WebSocket/API calls and dynamically imported code cannot be fully proven by static inspection.');
+ return remote;
+}
 function collectPage(){
- const root=document.documentElement.cloneNode(true);
+ const root=document.documentElement.cloneNode(true);let formState=0,canvasCount=0,shadowCount=0;
  const original=[...document.querySelectorAll('*')],cloned=[...root.querySelectorAll('*')];
  for(let i=0;i<original.length;i++){const a=original[i],b=cloned[i];if(!b)continue;
-  if(a instanceof HTMLInputElement){b.setAttribute('value',a.value);if(a.checked)b.setAttribute('checked','');else b.removeAttribute('checked')}
-  if(a instanceof HTMLTextAreaElement)b.textContent=a.value;
-  if(a instanceof HTMLSelectElement)[...b.options].forEach((o,n)=>{if(a.options[n]?.selected)o.setAttribute('selected','');else o.removeAttribute('selected')});
-  if(a instanceof HTMLCanvasElement){try{const img=document.createElement('img');img.src=a.toDataURL('image/png');img.setAttribute('alt','Captured canvas');b.replaceWith(img)}catch{}}
-  if(a.shadowRoot){const template=document.createElement('template');template.setAttribute('shadowrootmode','open');template.innerHTML=a.shadowRoot.innerHTML;b.append(template)}
+  if(a instanceof HTMLInputElement){b.setAttribute('value',a.value);if(a.checked)b.setAttribute('checked','');else b.removeAttribute('checked');formState++}
+  if(a instanceof HTMLTextAreaElement){b.textContent=a.value;formState++}
+  if(a instanceof HTMLSelectElement){[...b.options].forEach((o,n)=>{if(a.options[n]?.selected)o.setAttribute('selected','');else o.removeAttribute('selected')});formState++}
+  if(a instanceof HTMLCanvasElement){try{const img=document.createElement('img');img.src=a.toDataURL('image/png');img.setAttribute('alt','Captured canvas');b.replaceWith(img);canvasCount++}catch{}}
+  if(a.shadowRoot){const template=document.createElement('template');template.setAttribute('shadowrootmode','open');template.innerHTML=a.shadowRoot.innerHTML;b.append(template);shadowCount++}
  }
- return {html:'<!doctype html>\n'+root.outerHTML,url:location.href,title:document.title};
+ return {html:'<!doctype html>\n'+root.outerHTML,url:location.href,title:document.title,dynamic:{formState,canvasCount,shadowCount}};
 }
 async function getActiveTab(){const tabs=await chrome.tabs.query({active:true,lastFocusedWindow:true});if(!tabs[0]?.id)throw Error('No active tab found');return tabs[0]}
 async function capture(){
@@ -82,6 +93,7 @@ async function capture(){
   frameCount=results.length;const frameDocs=results.map(item=>({frameId:item.frameId,...item.result})).filter(x=>x.html);
   const main=frameDocs.find(x=>x.frameId===0)||frameDocs[0];if(!main)throw Error('Main document could not be read.');
   note('Captured live DOM: '+main.title+' · '+main.url);
+  if(main.dynamic){note('Dynamic state: '+main.dynamic.formState+' form controls, '+main.dynamic.canvasCount+' canvas snapshots, '+main.dynamic.shadowCount+' open shadow roots.')}
   if(frameDocs.length>1)note('Accessible frames captured: '+(frameDocs.length-1));
   progress(18);say('Embedding resources and scripts…');
   const childByURL=new Map();for(const child of frameDocs)if(child!==main){const key=child.url; if(!childByURL.has(key))childByURL.set(key,[]);childByURL.get(key).push(child)}
@@ -93,6 +105,7 @@ async function capture(){
    html='<!doctype html>\n'+mainDoc.documentElement.outerHTML;
   }
   outputHTML=await processDocument(html,main.url,'main');
+  auditHTML(outputHTML,main.url);
   if(cancelled)throw Error('Capture cancelled');
   const size=bytes(outputHTML);$('statResources').textContent=resourceCount+' resources';$('statSize').textContent=(size/1024).toFixed(0)+' KB';$('statFrames').textContent=frameCount+' frame'+(frameCount===1?'':'s');
   progress(100);say('Capture complete. Review the report, then preview or save.', 'good');
