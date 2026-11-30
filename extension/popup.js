@@ -45,7 +45,7 @@ async function processDocument(html,base,label){
   for(const script of [...doc.querySelectorAll('script[src]')]){
    const source=script.getAttribute('src');if(script.type==='module'){note('ES module left external; module graph rewriting is not yet supported: '+source);continue}
    const target=absolute(source,base);if(!target)continue;
-   try{const response=await fetch(target,{credentials:'include'});if(!response.ok)throw Error('HTTP '+response.status);const code=await response.text();const embedded=doc.createElement('script');for(const attr of [...script.attributes])if(attr.name!=='src'&&attr.name!=='integrity'&&attr.name!=='crossorigin')embedded.setAttribute(attr.name,attr.value);if(script.async||script.defer||script.noModule){embedded.src=await toDataURL(new Blob([code],{type:'text/javascript'}));note('Scheduled classic script embedded as a data URL: '+target)}else{embedded.textContent=code.replace(/<\\/script/gi,'<\\\\/script')}script.replaceWith(embedded);resourceCount++;}
+   try{const response=await fetch(target,{credentials:'include'});if(!response.ok)throw Error('HTTP '+response.status);const code=await response.text();const embedded=doc.createElement('script');for(const attr of [...script.attributes])if(attr.name!=='src'&&attr.name!=='integrity'&&attr.name!=='crossorigin')embedded.setAttribute(attr.name,attr.value);if(script.async||script.defer||script.noModule){embedded.src=await toDataURL(new Blob([code],{type:'text/javascript'}));note('Scheduled classic script embedded as a data URL: '+target)}else{embedded.textContent=code.replace(/<\/script/gi,'<\\/script')}script.replaceWith(embedded);resourceCount++;}
    catch(error){note('Script unavailable: '+target+' ('+error.message+')')}
   }
   }
