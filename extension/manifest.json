@@ -24,7 +24,7 @@
       ],
       "run_at": "document_start",
       "js": [
-        "../vendor/singlefile/single-file-frames.bundle.js"
+        "vendor/singlefile/single-file-frames.bundle.js"
       ],
       "all_frames": true,
       "match_about_blank": true,
@@ -36,7 +36,7 @@
       ],
       "run_at": "document_start",
       "js": [
-        "../vendor/singlefile/single-file-hooks-frames.js"
+        "vendor/singlefile/single-file-hooks-frames.js"
       ],
       "all_frames": true,
       "match_about_blank": true,
@@ -49,8 +49,11 @@
       ],
       "run_at": "document_start",
       "js": [
-        "../vendor/singlefile/single-file-bootstrap.bundle.js"
-      ]
+        "vendor/singlefile/single-file-bootstrap.bundle.js"
+      ],
+      "all_frames": true,
+      "match_about_blank": true,
+      "match_origin_as_fallback": true
     }
   ],
   "web_accessible_resources": [
