@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "jWebVault Capture",
+  "version": "1.1.0",
+  "description": "Capture the currently open page and its accessible resources into a portable offline HTML file.",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "downloads"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "action": {
+    "default_title": "Capture with jWebVault",
+    "default_popup": "popup.html"
+  }
+}
