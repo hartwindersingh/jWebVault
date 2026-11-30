@@ -69,8 +69,24 @@ function auditHTML(html,base){
  note('Runtime-generated fetches, WebSocket/API calls and dynamically imported code cannot be fully proven by static inspection.');
  return remote;
 }
+async function setDynamicHighlight(enabled){
+ const tab=await getActiveTab();
+ await chrome.scripting.executeScript({target:{tabId:tab.id},args:[enabled],func:(active)=>{
+  const styleId='__jwv_mutation_style',markClass='__jwv_mutation_mark';
+  if(window.__jwvMutationObserver){window.__jwvMutationObserver.disconnect();window.__jwvMutationObserver=null}
+  document.getElementById(styleId)?.remove();
+  document.querySelectorAll('.'+markClass).forEach(el=>el.classList.remove(markClass));
+  if(!active)return;
+  const style=document.createElement('style');style.id=styleId;style.textContent='.'+markClass+'{outline:2px solid #ffb84d!important;outline-offset:2px!important;background-color:rgba(255,184,77,.08)!important;transition:outline-color .2s}';document.documentElement.append(style);
+  const mark=node=>{if(node?.nodeType===1&&!node.closest('#'+styleId)){node.classList.add(markClass);setTimeout(()=>node.classList.remove(markClass),1300)}};
+  const observer=new MutationObserver(records=>{for(const record of records){if(record.type==='attributes'&&record.attributeName==='class')continue;if(record.type==='childList'){record.addedNodes.forEach(mark);mark(record.target)}else if(record.type==='characterData')mark(record.target.parentElement);else mark(record.target)}});
+  observer.observe(document.documentElement,{subtree:true,childList:true,attributes:true,characterData:true,attributeFilter:['class','style','hidden','aria-expanded','aria-hidden','src','value']});
+  window.__jwvMutationObserver=observer;
+ }});
+ say(enabled?'Live DOM-change highlighting is active on the page.':'Live DOM-change highlighting stopped.','good');
+}
 function collectPage(){
- const root=document.documentElement.cloneNode(true);let formState=0,canvasCount=0,shadowCount=0;
+ const root=document.documentElement.cloneNode(true);root.querySelectorAll('#__jwv_mutation_style, .__jwv_mutation_mark').forEach(el=>{if(el.id==='__jwv_mutation_style')el.remove();else el.classList.remove('__jwv_mutation_mark')});let formState=0,canvasCount=0,shadowCount=0;
  const original=[...document.querySelectorAll('*')],cloned=[...root.querySelectorAll('*')];
  for(let i=0;i<original.length;i++){const a=original[i],b=cloned[i];if(!b)continue;
   if(a instanceof HTMLInputElement){b.setAttribute('value',a.value);if(a.checked)b.setAttribute('checked','');else b.removeAttribute('checked');formState++}
@@ -115,6 +131,7 @@ async function capture(){
  finally{$('capture').disabled=false;$('cancel').disabled=true}
 }
 $('capture').addEventListener('click',capture);
+$('highlight').addEventListener('change',event=>setDynamicHighlight(event.target.checked).catch(error=>{event.target.checked=false;say('Highlighting unavailable: '+error.message,'warn')}));
 $('cancel').addEventListener('click',()=>{cancelled=true;say('Cancelling after the current resource…','warn')});
 $('clearLog').addEventListener('click',()=>{report=[];$('log').textContent='Report cleared.'});
 $('save').addEventListener('click',async()=>{if(!outputHTML)return;const tab=await getActiveTab();const blob=new Blob([outputHTML],{type:'text/html;charset=utf-8'});const url=URL.createObjectURL(blob);const safe=(tab.title||'page').replace(/[\\/:*?"<>|]+/g,'_').trim().slice(0,90)||'page';try{await chrome.downloads.download({url,filename:'jWebVault/'+safe+'.html',saveAs:true});say('Download started.','good')}catch(error){say('Download failed: '+error.message,'warn')}setTimeout(()=>URL.revokeObjectURL(url),60000)});
