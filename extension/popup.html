@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>jWebVault Capture</title>
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+<header><div class="brand"><span class="mark">jV</span><div><h1>jWebVault</h1><p>Capture the page you're viewing</p></div></div><span class="version">1.1</span></header>
+<main>
+<section class="card">
+<div class="page"><div class="eyebrow">ACTIVE TAB</div><div id="pageTitle">Reading current tab…</div><div id="pageUrl" class="muted"></div></div>
+<div class="options">
+<label><input id="frames" type="checkbox" checked> Include accessible frames</label>
+<label><input id="scripts" type="checkbox" checked> Embed classic JavaScript</label>
+<label><input id="styles" type="checkbox" checked> Embed styles, fonts and images</label>
+</div>
+<div class="actions"><button id="capture" class="primary">Capture current page</button><button id="cancel" disabled>Cancel</button></div>
+<div id="progress" class="progress"><span id="bar"></span></div>
+<div id="status" class="status">Ready to capture.</div>
+<div class="stats"><span id="statResources">0 resources</span><span id="statSize">0 KB</span><span id="statFrames">1 frame</span></div>
+</section>
+<section class="card">
+<div class="sectionHead"><h2>Capture report</h2><button id="clearLog" class="quiet">Clear</button></div>
+<div id="log" class="log">No capture yet.</div>
+<div class="actions bottom"><button id="preview" disabled>Preview offline copy</button><button id="save" class="primary" disabled>Save HTML</button></div>
+</section>
+<div class="foot">No Node.js · No remote CDN · Browser permissions only</div>
+</main>
+<script src="popup.js"></script>
+</body>
+</html>
