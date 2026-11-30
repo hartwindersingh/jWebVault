@@ -1,30 +1,69 @@
 # jWebVault
 
-A compact, browser-only offline HTML archiver. No Node.js, build system, or remote CDN is required.
+**Browser-native website archiver for offline HTML capture.** No Node.js, local server, package manager, build step or remote CDN is required.
 
-## Current build
+jWebVault now includes two modes:
 
-Open `index.html` in a modern Chromium-based browser. Enter a URL and choose **Fetch & capture**, or load an HTML file from disk. Review the preview and capture diagnostics, then export the generated single-file HTML.
+- **Standalone dashboard** — open the root `index.html` for local HTML import, optional asset-folder matching, sandboxed preview and single-file export. URL fetch is limited by browser CORS.
+- **Chromium capture extension** — use `extension/` to capture the currently rendered active tab with extension host permissions, including accessible cross-origin frames and resources.
 
-## Features
+## Install the Chromium extension
 
-- URL fetch where the destination permits browser CORS access.
-- Local HTML import.
-- Optional local asset-folder matching for common image, stylesheet, source and script references.
-- Best-effort embedding of fetchable images, stylesheets, media and classic scripts.
-- Sandboxed preview and single-HTML export.
-- Diagnostics for inaccessible resources and module/async/defer scripts.
-- No Node.js and no external CDN dependency.
+Works with Chromium-based browsers that support Manifest V3 (Chrome, Edge, Brave, Opera and compatible browsers).
 
-## Important limitations
+1. Download or clone this repository.
+2. Open the browser's extensions page (for example `chrome://extensions`).
+3. Enable **Developer mode**.
+4. Choose **Load unpacked**.
+5. Select the repository's `extension` folder.
+6. Open the target website, wait for it to finish loading, then click the jWebVault extension icon.
+7. Review capture options and select **Capture current page**.
+8. Read the capture report. Use **Preview offline copy** to inspect the result, then **Save HTML** to export one portable HTML file.
 
-This is a browser-only capture tool, not a universal website cloning engine. Browsers enforce same-origin and CORS rules, and this page cannot bypass them. The current build does not fully rewrite arbitrary module graphs, dynamic imports, workers, service workers, import maps, runtime-loaded chunks, authenticated API calls, server-side rendering dependencies, or origin-bound storage. Such applications may not work offline even when the HTML and accessible assets are saved. The diagnostics flag some known cases, but cannot prove complete offline functionality.
+No Node.js or build step is involved.
 
-For broader capture fidelity, integrate the official SingleFile browser extension as the capture engine and retain jWebVault's inspection/validation layer. SingleFile is a separate AGPL-3.0 project; preserve its notices and comply with its licence when incorporating its source.
+## Capture features
+
+- Captures the live DOM of the active tab, not just the original response source.
+- Reads current form values, selected options and checked states.
+- Attempts to snapshot canvas elements as PNG images.
+- Serializes open Shadow DOM roots using declarative shadow DOM templates.
+- Captures accessible frames when enabled.
+- Embeds fetchable classic JavaScript files. External classic scripts marked async/defer are retained as data URLs to preserve scheduling behavior.
+- Embeds linked stylesheets, nested CSS imports, CSS `url(...)` assets, inline styles and common images/media resources.
+- Embeds image `srcset` candidates when they can be fetched.
+- Offers independent switches for frames, scripts and styles/resources.
+- Produces one HTML file and reports unresolved external references, module graphs, CSP constraints and other known limitations.
+- Includes a standalone local-file workflow in the root `index.html`.
+
+## Permissions and privacy
+
+The extension requests `activeTab`, `scripting`, `downloads` and host access to websites. Broad host access is needed to fetch cross-origin page assets from the extension context. Capture begins only when the user presses the extension's capture button. The current implementation processes page content locally in the browser and does not send captures to a jWebVault server. Browser permissions are powerful; install the extension only from source you trust.
+
+## Known limitations
+
+No general-purpose HTML exporter can guarantee that every modern web application will work offline. This build does **not** fully rewrite ES module graphs, dynamic imports, workers, service workers, import maps, runtime code-split chunks, WebSockets, authenticated API/backend calls, origin-bound storage, browser DRM or server-side functionality. Some cross-origin resources may still refuse access, and strict Content Security Policy can block embedded scripts or data URLs. Static URL auditing cannot prove that runtime-generated network calls are absent.
+
+A saved page is a snapshot, not a portable copy of its server. Review the diagnostics and test the saved HTML with networking disabled before relying on it.
+
+## Project layout
+
+```
+jWebVault/
+├── index.html                 # Standalone local-file dashboard
+├── extension/
+│   ├── manifest.json          # Manifest V3 extension
+│   ├── popup.html
+│   ├── popup.css
+│   └── popup.js               # Live capture and resource embedding engine
+├── README.md
+├── LICENSE
+└── THIRD_PARTY_NOTICES.txt
+```
 
 ## Licence
 
-The jWebVault wrapper and interface in this repository are provided under the MIT License. Third-party components retain their own licences; see `THIRD_PARTY_NOTICES.txt`.
+The jWebVault code in this repository is provided under the MIT License. See [LICENSE](LICENSE). Third-party projects are not bundled in the current build; see [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
 
 ## Author
 
