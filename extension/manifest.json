@@ -7,7 +7,8 @@
     "activeTab",
     "scripting",
     "downloads",
-    "storage"
+    "storage",
+    "declarativeNetRequest"
   ],
   "host_permissions": [
     "<all_urls>"
@@ -41,6 +42,15 @@
       "match_about_blank": true,
       "match_origin_as_fallback": true,
       "world": "MAIN"
+    },
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "run_at": "document_start",
+      "js": [
+        "../vendor/singlefile/single-file-bootstrap.bundle.js"
+      ]
     }
   ],
   "web_accessible_resources": [
@@ -55,5 +65,8 @@
         "<all_urls>"
       ]
     }
-  ]
+  ],
+  "background": {
+    "service_worker": "background.js"
+  }
 }
